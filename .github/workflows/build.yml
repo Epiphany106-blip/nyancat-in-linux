@@ -1,5 +1,9 @@
 name: build
 
+# 打 tag 时要把产物挂到 Release，需要写权限（新仓库默认只读）
+permissions:
+  contents: write
+
 on:
   push:
     branches: [main, master]
