@@ -1,0 +1,43 @@
+name: build
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libdrm-dev
+
+      - name: Build
+        run: make
+
+      - name: Smoke test (--version / --help，不需要显卡)
+        run: |
+          ./nyan_overlay --version
+          ./nyan_overlay --help
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: nyan_overlay-x86_64
+          path: nyan_overlay
+          if-no-files-found: error
+
+      - name: Attach binary to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: nyan_overlay
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
