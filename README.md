@@ -12,9 +12,9 @@
 
 ---
 
-# nyan-cat-in-linux
+# nyancat-in-linux
 
-[![build](https://github.com/Epiphany106-blip/nyan-cat-in-linux/actions/workflows/build.yml/badge.svg)](https://github.com/Epiphany106-blip/nyan-cat-in-linux/actions/workflows/build.yml)
+[![build](https://github.com/Epiphany106-blip/nyancat-in-linux/actions/workflows/build.yml/badge.svg)](https://github.com/Epiphany106-blip/nyancat-in-linux/actions/workflows/build.yml)
 
 在 Linux 的**显卡图层**（DRM/KMS overlay plane）上直接画彩虹猫。不开窗口、不占终端、
 不做字符画：像素按 ARGB8888 写进显存缓冲，由显卡扫描输出，猫和彩虹以外的地方是透明的，
