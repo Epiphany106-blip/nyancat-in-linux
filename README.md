@@ -22,10 +22,9 @@
 
 ![demo](docs/demo.gif)
 
-▶ **完整演示视频**：[`docs/demo.mp4`](docs/demo.mp4)（49 秒，1920×1080@60；真实 tty 录屏，前 8 秒已裁掉；录屏带音乐，仅作演示）。
-上面动图是其中 6 秒；点下面这张海报图也能打开完整视频：
+[▶ 视频演示（49s / 1920×1080@60）](https://github.com/Epiphany106-blip/nyancat-in-linux/raw/refs/heads/main/docs/demo.mp4)
 
-https://github.com/Epiphany106-blip/nyancat-in-linux/blob/main/docs/demo.mp4
+真实 tty 录屏，前 8 秒已裁掉；录屏带音乐，仅作演示。上面动图是其中 6 秒。
 
 ## 它是什么 / 不是什么
 
