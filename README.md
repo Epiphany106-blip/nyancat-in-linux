@@ -22,9 +22,10 @@
 
 ![demo](docs/demo.gif)
 
-[▶ 视频演示（49s / 1920×1080@60）](https://github.com/Epiphany106-blip/nyancat-in-linux/raw/refs/heads/main/docs/demo.mp4)
+[▶ 视频演示（49s / 1920×1080@60）](https://cdn.jsdelivr.net/gh/Epiphany106-blip/nyancat-in-linux@main/docs/demo.mp4)
 
 真实 tty 录屏，前 8 秒已裁掉；录屏带音乐，仅作演示。上面动图是其中 6 秒。
+（视频走 jsDelivr CDN：GitHub 的 raw 链接一律 `application/octet-stream`，浏览器只会下载不放。）
 
 ## 它是什么 / 不是什么
 
