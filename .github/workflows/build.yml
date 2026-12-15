@@ -43,5 +43,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: nyan_overlay
+          overwrite_files: true      # 重打 tag 时覆盖同名资产
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -20,9 +20,12 @@
 不做字符画：像素按 ARGB8888 写进显存缓冲，由显卡扫描输出，猫和彩虹以外的地方是透明的，
 背后的控制台文字照样看得见。
 
-![preview](docs/preview.png)
+![demo](docs/demo.gif)
 
-（预览图是把图层叠在伪造的控制台背景上合成的示意，不是真机截图。）
+▶ **完整演示视频**：[`docs/demo.mp4`](docs/demo.mp4)（49 秒，1920×1080@60，带声音；真实 tty 录屏，已裁掉开头 8 秒（录屏含音乐，仅作演示））。
+上面动图是其中 6 秒；点下面这张海报图也能打开完整视频：
+
+[![demo 海报](docs/demo-poster.png)](docs/demo.mp4)
 
 ## 它是什么 / 不是什么
 
@@ -115,7 +118,7 @@ X / Wayland 合成器**一直持有** DRM master，这是内核的互斥机制�
 
 ## 关于动画逻辑
 
-移植自一个 Scratch 作品（`.sb3`，TurboWarp，60 FPS）：
+移植自**作者自己写的** Scratch 作品（`.sb3`，TurboWarp，60 FPS）；造型/彩虹素材也来自这个作品：
 
 - 猫 = 主体本体，**12 个造型 = 6 张图按 1→2→3→4→5→6 重复一遍**，每 0.06 s `next costume`，
   造型号 > 12 回到 `nyancat`（见 `docs/costumes.png`）；
@@ -127,9 +130,17 @@ X / Wayland 合成器**一直持有** DRM master，这是内核的互斥机制�
 
 省略：背景1/2、遮挡角色的 SVG 造型、"你已经 Nyan 了 X 秒了"列表、`nyan` 那一轨（`--music` 只循环 `gb`）。
 
-## 音乐
+## 音乐（仓库里不放音频）
 
-`music/gb.mp3` 来自这个作品本身，仅作演示；如涉及第三方版权，请自行替换或删除。
+仓库**不包含**任何音频文件。演示里的 `gb` 音乐来自 <https://nyan.cat>（原作者 daniwell 的 Nyan Cat 曲），
+想要就自己去 nyan.cat 下载，然后用 `--music` 指给程序：
+
+```bash
+sudo ./nyan_overlay --music /path/to/你下载的/gb.mp3
+```
+
+`--music` 只调用本机的 `ffplay` 循环播放你给的文件，仓库里没有分发音频；
+`docs/demo.mp4` 是带声音的录屏，仅作演示，不想带声音自己重打包即可（`ffmpeg -i demo.mp4 -c:v copy -an demo-muted.mp4`）。
 
 ## CI
 
