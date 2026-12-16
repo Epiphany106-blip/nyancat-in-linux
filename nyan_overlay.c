@@ -51,6 +51,12 @@
  *   的另一个来源），只认 POLLNVAL。所有退出路径都会打印原因，stdout 行缓冲，
  *   被强杀也能在日志里留到最后一行。`--debug` 每秒一行状态。
  *
+ * 键盘终端：运行时自动检测，不写死 /dev/tty0 —— 顺序为 本进程 stdin/stdout/stderr
+ *   的 /dev/ttyN → /dev/tty → /sys/class/tty/tty0/active 的当前前台 VT → /dev/tty0。
+ *   在 tty4 跑就盯 /dev/tty4，并打印 `[tty] 自动检测到键盘终端 ...`。
+ *   ffplay 子进程 setsid 脱离终端、stdin/stdout 接 /dev/null，否则它会和本程序
+ *   抢同一个 tty 的输入（空格被它当暂停键，q 直接杀掉它，按键有时还回显到 tty）。
+ *
  * 背景音乐（可选）：`--music /path/gb.mp3`
  *   · 子进程跑 `ffplay -nodisp -loop 0`（-loop 0 = 无限循环，ffplay 6.x 实测）；
  *   · ffplay 即便 -nodisp 也会初始化 SDL video，纯 tty 上必须 SDL_VIDEODRIVER=dummy；
@@ -72,6 +78,7 @@
 
 #define _GNU_SOURCE
 
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
@@ -470,7 +477,18 @@ static void music_start(const char *path)
         return;
     }
     if (pid == 0) {
+        setsid();                            /* 脱离控制终端：别抢本程序 tty 的按键/termios */
         setpgid(0, 0);                       /* 独立进程组，退出时整组杀，别留孤儿 */
+        /* stdin/stdout 接 /dev/null：ffplay 会从 stdin 读交互按键（q/空格/p），
+           不接走的话它和本程序抢同一个 tty 的输入队列，按键就会"输到 tty 里"、
+           空格还会被 ffplay 吃掉（暂停），本程序收不到。 */
+        int dn = open("/dev/null", O_RDWR);
+        if (dn >= 0) {
+            dup2(dn, STDIN_FILENO);
+            dup2(dn, STDOUT_FILENO);
+            if (dn > STDERR_FILENO)
+                close(dn);
+        }
         setenv("SDL_VIDEODRIVER", "dummy", 1);
 
         const char *uid = getenv("SUDO_UID");
@@ -1023,18 +1041,108 @@ static void plane_hide(drm_ctx *c)
 
 /* ---------------------------------------------------------------- 输入 */
 
+/* 运行时自动检测键盘所在的 VT，不要写死 /dev/tty0：
+ *   1. 本进程的 stdin/stdout/stderr 指向的 /dev/ttyN —— 从哪个 tty 启动就盯哪个；
+ *   2. 控制终端 /dev/tty（同 1 的别名，兜底）；
+ *   3. /sys/class/tty/tty0/active 记录的当前前台 VT（内容形如 "tty4"）；
+ *   4. 最后才退回 /dev/tty0。
+ * 以前写死 /dev/tty0：它只是"当前前台 VT"的别名，而且程序在 tty4 时开的
+ * 又不是 stdin 那个 tty；一旦前台 VT 变化或终端 termios 被别的东西改回去，
+ * 按键就落到 tty 行规程里（回显、按行缓冲），程序 read() 永远等不到 → 表现为
+ * "按键输到 tty 里去了，程序没反应"。现在直接盯进程自己的 /dev/ttyN，
+ * 并且在启动时打印检测到的是哪个 tty。 */
+static int tty_is_vt(const char *name)
+{
+    if (!name || strncmp(name, "/dev/tty", 8) != 0 ||
+        !isdigit((unsigned char)name[8]))
+        return 0;
+    for (const char *p = name + 8; *p; p++)
+        if (!isdigit((unsigned char)*p))
+            return 0;
+    return 1;
+}
+
+static int tty_active_vt(char *out, size_t n)
+{
+    int fd = open("/sys/class/tty/tty0/active", O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return -1;
+    char buf[32];
+    ssize_t r = read(fd, buf, sizeof buf - 1);
+    close(fd);
+    if (r <= 0)
+        return -1;
+    while (r > 0 && (buf[r - 1] == '\n' || buf[r - 1] == '\r' || buf[r - 1] == ' '))
+        r--;
+    buf[r] = '\0';
+    if (strncmp(buf, "tty", 3) != 0 || !isdigit((unsigned char)buf[3]))
+        return -1;
+    for (const char *p = buf + 3; *p; p++)
+        if (!isdigit((unsigned char)*p))
+            return -1;
+    snprintf(out, n, "/dev/%s", buf);
+    return 0;
+}
+
 static int tty_open_raw(drm_ctx *c)
 {
-    const char *cands[] = { "/dev/tty0", "/dev/tty", NULL };
     int fd = -1;
+    char path[64] = "";
+    const char *src = "?";
 
-    for (int i = 0; cands[i]; i++) {
-        fd = open(cands[i], O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-        if (fd >= 0)
-            break;
+    /* 1) 本进程的终端：谁启动的就在哪个 tty 上收键 */
+    for (int s = 0; s < 3 && fd < 0; s++) {
+        int stdfd = s == 0 ? STDIN_FILENO : (s == 1 ? STDOUT_FILENO : STDERR_FILENO);
+        if (!isatty(stdfd))
+            continue;
+        const char *nm = ttyname(stdfd);
+        if (!tty_is_vt(nm))
+            continue;
+        fd = open(nm, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        if (fd >= 0) {
+            snprintf(path, sizeof path, "%s", nm);
+            src = "本进程的终端";
+        }
     }
-    if (fd < 0 && isatty(STDIN_FILENO))
+
+    /* 2) 控制终端 /dev/tty */
+    if (fd < 0) {
+        int t = open("/dev/tty", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        if (t >= 0) {
+            const char *nm = ttyname(t);
+            if (tty_is_vt(nm)) {
+                fd = t;
+                snprintf(path, sizeof path, "%s", nm);
+                src = "控制终端";
+            } else {
+                close(t);
+            }
+        }
+    }
+
+    /* 3) 当前前台 VT（sysfs 直接给名字，如 tty4） */
+    if (fd < 0 && tty_active_vt(path, sizeof path) == 0) {
+        fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        if (fd >= 0)
+            src = "当前前台 VT";
+    }
+
+    /* 4) 兜底 */
+    if (fd < 0) {
+        fd = open("/dev/tty0", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        if (fd >= 0) {
+            snprintf(path, sizeof path, "/dev/tty0");
+            src = "兜底 /dev/tty0";
+        }
+    }
+
+    /* 5) stdin 本身就是 tty */
+    if (fd < 0 && isatty(STDIN_FILENO)) {
         fd = STDIN_FILENO;
+        const char *nm = ttyname(STDIN_FILENO);
+        snprintf(path, sizeof path, "%s", nm ? nm : "stdin");
+        src = "stdin";
+    }
     if (fd < 0)
         return -1;
 
@@ -1044,8 +1152,8 @@ static int tty_open_raw(drm_ctx *c)
     struct vt_mode vtm;
     if (ioctl(fd, VT_GETMODE, &vtm) == 0 && vtm.mode == VT_PROCESS)
         fprintf(stderr,
-                "警告: 这个 VT 上正跑着图形会话（VT_PROCESS）。在这里跑很可能拿不到 master，\n"
-                "      请按 Ctrl+Alt+F4 换一个纯文本 VT 再运行。\n");
+                "警告: %s 上正跑着图形会话（VT_PROCESS）。在这里跑很可能拿不到 master，\n"
+                "      请按 Ctrl+Alt+F4 换一个纯文本 VT 再运行。\n", path);
 
     struct termios tio;
     if (tcgetattr(fd, &tio) == 0) {
@@ -1059,6 +1167,7 @@ static int tty_open_raw(drm_ctx *c)
             c->tty_raw = true;
     }
     c->tty_fd = fd;
+    printf("[tty] 自动检测到键盘终端 %s（来源：%s），已切 raw 模式\n", path, src);
     return fd;
 }
 
@@ -1259,8 +1368,9 @@ int main(int argc, char **argv)
     install_signals();
     if (!tty_ok)
         fprintf(stderr,
-                "提示: 打不开 /dev/tty0，读不到 ESC —— 只能用 Ctrl+C 结束。\n"
-                "      （用 `sudo ./nyan_overlay` 直接跑在 tty 上就不会有这个问题）\n");
+                "提示: 自动检测 tty 失败（打不开 /dev/ttyN 或 /dev/tty0），读不到 ESC —— "
+                "只能用 Ctrl+C 或 --timeout 结束。\n"
+                "      （用 `sudo ./nyan_overlay` 直接跑在文本 tty 上就不会有这个问题）\n");
 
     printf("\n彩虹猫已上屏 —— 按 ESC 结束（图层会立即撤除）。\n"
            "注意：直接按 Ctrl+Alt+Fx 切 VT 也可以，程序会立刻自动退出并撤层；\n"
